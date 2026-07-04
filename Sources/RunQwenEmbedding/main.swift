@@ -21,6 +21,7 @@
 import Foundation
 import MLX
 import MLXToolKit
+import MLXServeCore
 import MLXQwenEmbedding
 
 let defaultModelDir = "/Volumes/DEV_ARCHIVE/models/mlx-community/Qwen3-Embedding-0.6B-8bit"
@@ -212,10 +213,69 @@ func memBench(modelDir: String) async throws {
     await pkg.unload()
 }
 
+/// The E3 harness gate: drive the REAL engine path — `useModelStore` → `register` (license
+/// gate + eligibility + footprint charge) → `prepare` (timed admission + load, resolving the
+/// dir-less config against the store layout) → `run(EmbedRequest)` → `evict`. The config is
+/// deliberately dir-less so this exercises the v0.19.0 store resolution live (weights already
+/// materialized in the store ⇒ no download).
+@MainActor
+func engineE2E(storeRoot: String) async throws {
+    var pass = true
+    func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+        print("  \(ok ? "PASS" : "FAIL")  \(name)  \(detail)")
+        if !ok { pass = false }
+    }
+
+    let engine = MLXServeEngine()
+    await engine.useModelStore(ModelStore(root: URL(fileURLWithPath: storeRoot)))
+    let id = try await engine.register(
+        QwenEmbeddingPackage.registration,
+        configuration: QwenEmbeddingConfiguration())
+    print("[engine-e2e] registered \(id) → default for .embed: "
+        + "\(String(describing: await engine.defaultPackage(for: .embed)))")
+
+    let t0 = Date()
+    _ = try await engine.prepare(.embed)
+    print(String(format: "[engine-e2e] prepare %.1fs", Date().timeIntervalSince(t0)))
+
+    // 1) Batch documents: order-preserving, L2-normalized, 1024-d.
+    let batch = try await engine.run(EmbedRequest(texts: fixtureDocuments)) as! EmbedResponse
+    check("dimension 1024", batch.dimension == 1024 && batch.vectors.allSatisfy { $0.count == 1024 })
+    check("normalized flag + unit norms", batch.normalized
+        && batch.vectors.allSatisfy { abs(cosine($0, $0) - 1.0) < 1e-3 })
+    check("modelID provenance", batch.modelID == "mlx-community/Qwen3-Embedding-0.6B-8bit",
+          batch.modelID)
+    // Order preservation: each batch vector must equal its single-text embedding.
+    for (i, doc) in fixtureDocuments.enumerated() {
+        let single = try await engine.run(EmbedRequest(texts: [doc])) as! EmbedResponse
+        let c = cosine(batch.vectors[i], single.vectors[0])
+        check("order-preserving [\(i)]", c > 0.9999, String(format: "%.6f", c))
+    }
+
+    // 2) Asymmetry: the SAME text embedded query-side vs document-side must differ
+    //    (instruction applied on the query side only).
+    let probe = fixtureQueries[0]
+    let asQuery = try await engine.run(EmbedRequest(texts: [probe], inputType: .query)) as! EmbedResponse
+    let asDoc = try await engine.run(EmbedRequest(texts: [probe])) as! EmbedResponse
+    let asymCos = cosine(asQuery.vectors[0], asDoc.vectors[0])
+    check("query vs document asymmetry", asymCos < 0.97, String(format: "cos %.4f", asymCos))
+
+    // 3) Matryoshka through the engine: 256-d, still unit-norm.
+    let m = try await engine.run(EmbedRequest(texts: [probe], dimensions: 256)) as! EmbedResponse
+    check("matryoshka 256", m.dimension == 256 && m.vectors[0].count == 256
+        && abs(cosine(m.vectors[0], m.vectors[0]) - 1.0) < 1e-3)
+
+    await engine.evict(.embed)
+    print(pass ? "[engine-e2e] PASS ✅" : "[engine-e2e] FAIL ❌")
+    if !pass { exit(1) }
+}
+
 let args = CommandLine.arguments
 let positional = args.dropFirst().filter { !$0.hasPrefix("--") }
 
-if args.contains("--mem-bench") {
+if args.contains("--engine-e2e") {
+    try await engineE2E(storeRoot: positional.first ?? "/Volumes/DEV_ARCHIVE/models")
+} else if args.contains("--mem-bench") {
     try await memBench(modelDir: positional.first ?? defaultModelDir)
 } else if args.contains("--smoke") {
     try await smoke(modelDir: positional.first ?? defaultModelDir)

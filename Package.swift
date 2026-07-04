@@ -54,6 +54,8 @@ let package = Package(
             dependencies: [
                 "MLXQwenEmbedding",
                 .product(name: "MLXToolKit", package: "mlx-engine-swift"),
+                // --engine-e2e drives the real register→prepare→run→evict engine path.
+                .product(name: "MLXServeCore", package: "mlx-engine-swift"),
                 .product(name: "MLX", package: "mlx-swift"),
             ]
         ),
