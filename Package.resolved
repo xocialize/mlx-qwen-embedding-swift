@@ -1,5 +1,5 @@
 {
-  "originHash" : "c7763e2ddcc7210ad0e681af978bac3321dacf1cabfcad3826cd1bf66b101281",
+  "originHash" : "866839540c87f989bffd4046d116becfb85e4ddf679916f1f2d0c16b378ace5e",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/xocialize/mlx-engine-swift",
       "state" : {
-        "revision" : "852c3ea83067b12ffbc56b3f3d19a1c65bb2176f",
-        "version" : "0.20.0"
+        "revision" : "8de8b57f827869c10f9dbfe4c0d56ee35c20bf9f",
+        "version" : "0.27.0"
       }
     },
     {

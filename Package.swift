@@ -24,8 +24,9 @@ let package = Package(
         .library(name: "MLXQwenEmbedding", targets: ["MLXQwenEmbedding"]),
     ],
     dependencies: [
-        // ≥0.20.0: the 1.15.0 contract carrying `Capability.embed` + EmbedRequest/Response.
-        .package(url: "https://github.com/xocialize/mlx-engine-swift", from: "0.20.0"),
+        // ≥0.27.0: run-lifecycle V4 — the CAN cancellation-conformance gate
+        // (MLXServeConformance CAN-1..3); also carries the 1.15.0 embed contract.
+        .package(url: "https://github.com/xocialize/mlx-engine-swift", from: "0.27.0"),
         // MLX-Swift LM runtime — 3.31.4 is the fleet-validated floor.
         .package(url: "https://github.com/ml-explore/mlx-swift-lm", .upToNextMajor(from: "3.31.4")),
         // mlx-swift, for the pooling math + MLX.Memory.clearCache() in unload().

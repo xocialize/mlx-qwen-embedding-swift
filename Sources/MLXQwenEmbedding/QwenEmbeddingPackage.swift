@@ -158,11 +158,14 @@ public final class QwenEmbeddingPackage: ModelPackage {
     /// optionally Matryoshka-truncate, L2-normalize. Honors cancellation between texts so the
     /// MemoryGovernor can preempt + requeue.
     public func run(_ request: any CapabilityRequest) async throws -> any CapabilityResponse {
+        // CAN-1: the entry checkpoint is the FIRST act of run() — before notLoaded validation
+        // (engine ≥ 0.27.0). Mid-run cadence: the embed loop checks per text (a large batch is
+        // seconds-to-minutes; each text is one forward, so per-text is the natural yield point).
+        try Task.checkCancellation()
         guard let container else { throw PackageError.notLoaded }
         guard request.capability == .embed, let embed = request as? EmbedRequest else {
             throw PackageError.unsupportedCapability(request.capability)
         }
-        try Task.checkCancellation()
 
         if let dims = embed.dimensions {
             guard (1...QwenEmbeddingModel.nativeDimension).contains(dims) else {
